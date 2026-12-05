@@ -15,13 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-env:
-  DB_HOST: 127.0.0.1
-  DB_PORT: "5432"
-  DB_NAME: attrition_rh
-  DB_USER: postgres
-  DB_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
-  PGPASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_NAME: attrition_rh
+      DB_USER: postgres
+      DB_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+      PGPASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
 
     services:
       postgres:
@@ -75,7 +75,7 @@ env:
             --cov=app --cov-branch --cov-report=term-missing \
             --cov-fail-under=0 --junitxml=pytest-results.xml
 
-      - name: Verifier au moins 24 tests reussis, sans tests ignores
+      - name: Verifier au moins 29 tests reussis, sans tests ignores
         working-directory: API_Attrition_Fastapi
         run: |
           python - <<'PY'
@@ -84,10 +84,10 @@ env:
           suite = root.find("testsuite") if root.tag == "testsuites" else root
           nb_tests = int(suite.attrib["tests"])
           nb_ignores = int(suite.attrib.get("skipped", 0))
-          if nb_tests < 24 or nb_ignores != 0:
+          if nb_tests < 29 or nb_ignores != 0:
               raise SystemExit(
                   f"Echec CI : {nb_tests} tests collectes, "
-                  f"{nb_ignores} ignores (minimum 24, aucun ignore)."
+                  f"{nb_ignores} ignores (minimum 29, aucun ignore)."
               )
           print(f"Validation CI : {nb_tests} tests executes, aucun ignore.")
           PY
