@@ -15,20 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    env:
-      DB_HOST: 127.0.0.1
-      DB_PORT: "5432"
-      DB_NAME: attrition_rh
-      DB_USER: postgres
-      DB_PASSWORD: ci_only_password
-      PGPASSWORD: ci_only_password
+env:
+  DB_HOST: 127.0.0.1
+  DB_PORT: "5432"
+  DB_NAME: attrition_rh
+  DB_USER: postgres
+  DB_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+  PGPASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
 
     services:
       postgres:
         image: postgres:16
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
           POSTGRES_DB: attrition_rh
         ports:
           - 5432:5432
