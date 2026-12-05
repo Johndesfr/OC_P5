@@ -4,7 +4,7 @@
 
 Ce projet, réalisé dans le cadre du parcours OpenClassrooms, transforme un modèle de classification de l'attrition des salariés en une application exploitable localement. Il permet de sélectionner un profil RH, d'estimer un risque de départ, d'enregistrer les interactions avec le modèle en base de données et de vérifier automatiquement la qualité du code avant son intégration dans la branche `main`.
 
-> **Périmètre :** démonstrateur pédagogique reposant sur **10 profils synthétiques**, une API locale et un modèle entraîné lors du projet précédent (P4). Il ne s'agit ni d'un outil décisionnel RH autonome ni d'un déploiement de production.
+> **Périmètre :** démonstrateur pédagogique local exploitant **1 459 salariés conformes du dataset P4** et **10 profils synthétiques** (soit **1 469 profils PostgreSQL**). Le modèle a été entraîné lors du P4. Il ne s'agit ni d'un outil décisionnel RH autonome ni d'un déploiement de production.
 
 ## Sommaire
 
@@ -24,6 +24,8 @@ Ce projet, réalisé dans le cadre du parcours OpenClassrooms, transforme un mod
 14. [Dépendances : rôle des bibliothèques](#14-dépendances--rôle-des-bibliothèques)
 15. [Sécurité, limites et pistes d'évolution](#15-sécurité-limites-et-pistes-dévolution)
 16. [Dépannage courant](#16-dépannage-courant)
+17. [Évolutions du 5 décembre 2026 : import P4, tests et sécurité CI](#17-évolutions-du-5-décembre-2026--import-p4-tests-et-sécurité-ci)
+18. [Accès rapide à l’environnement local](#18-accès-rapide-à-lenvironnement-local)
 
 ## 1. Fonctionnalités
 
@@ -35,7 +37,8 @@ Ce projet, réalisé dans le cadre du parcours OpenClassrooms, transforme un mod
 - **Persistance et traçabilité** : conservation des entrées et des sorties de prédiction dans PostgreSQL.
 - **Interface graphique Streamlit** : sélection du salarié, déclenchement de la prédiction, affichage du score et des identifiants de traçabilité.
 - **Documentation interactive Swagger/OpenAPI** : disponible depuis `/docs`.
-- **Tests automatisés** : suite de **24 tests Pytest**, comprenant des tests unitaires, des tests HTTP et des tests d'intégration PostgreSQL.
+- **Import du dataset P4** : audit des 1 470 salariés, exclusion de 11 profils non conformes à Pydantic et import idempotent des 1 459 salariés valides.
+- **Tests automatisés** : 24 tests initiaux, complétés par 5 tests unitaires d'importation (**29 tests attendus** après intégration), dont des tests HTTP et d'intégration PostgreSQL.
 - **Intégration continue** : vérification des tests sur GitHub Actions et contrôle obligatoire avant fusion dans `main`.
 
 ## 2. Architecture et cheminement des données
@@ -110,13 +113,16 @@ OC_P5/
 │   │   └── notebook_corrige_features.ipynb
 │   ├── scripts/
 │   │   ├── test_connexion.py
-│   │   └── import_profils.py
+│   │   ├── import_profils.py
+│   │   ├── auditer_dataset_p4.py       # Audit des CSV et conformité Pydantic
+│   │   └── importer_dataset_p4.py      # Import idempotent des profils P4 valides
 │   ├── sql/
 │   │   ├── 01_schema_tests.sql
 │   │   └── 02_consulter_profils.sql
 │   └── tests/
 │       ├── fixtures/                   # Dix profils JSON de démonstration
-│       └── test_*.py                   # Tests Pytest
+│       ├── test_import_dataset_p4.py   # Cinq tests de l’import P4
+│       └── test_*.py                   # Autres tests Pytest
 ├── .env.example                        # Variables requises, sans secrets
 ├── .gitignore
 ├── pyproject.toml                      # Dépendances et configuration Poetry
@@ -231,7 +237,7 @@ Les transformations apprises à l'entraînement (par exemple encodage des catég
 
 ### 6.1 Pourquoi PostgreSQL ?
 
-PostgreSQL fournit une base relationnelle robuste pour conserver les profils de démonstration et tracer les opérations de prédiction. Le type **`JSONB`** permet de stocker les caractéristiques variables des salariés sans définir une colonne SQL par caractéristique.
+PostgreSQL fournit une base relationnelle robuste pour conserver les **1 459 profils P4 validés**, les **10 profils synthétiques** et tracer les opérations de prédiction. Le type **`JSONB`** permet de stocker les caractéristiques variables des salariés sans définir une colonne SQL par caractéristique.
 
 ### 6.2 Schéma relationnel
 
@@ -264,7 +270,7 @@ erDiagram
 
 | Table | Rôle | Contraintes principales |
 |---|---|---|
-| `salaries_test` | Conserve les dix profils synthétiques | `id` clé primaire ; `nom_profil` unique ; `donnees` JSONB |
+| `salaries_test` | Conserve les 1 459 profils P4 conformes et les 10 profils synthétiques | `id` clé primaire ; `nom_profil` unique ; `donnees` JSONB |
 | `predictions_entrees` | Journalise les caractéristiques de chaque appel | `id` clé primaire ; `salarie_test_id` clé étrangère nullable |
 | `predictions_sorties` | Journalise score, classe et seuil | `entree_id` référence une entrée et possède une contrainte `UNIQUE` |
 
@@ -316,10 +322,10 @@ cd OC_P5
 Depuis **la racine du dépôt**, là où se trouve `pyproject.toml` :
 
 ```powershell
-poetry install --no-root
+poetry install --no-root --with dev
 ```
 
-Cela installe les dépendances du projet dans l'environnement virtuel géré par Poetry, y compris les outils de test appartenant au groupe de développement si ce groupe est activé dans ta configuration Poetry.
+Cela installe les dépendances du projet dans l'environnement virtuel géré par Poetry, y compris les outils de test du groupe de développement `dev`.
 
 Pour contrôler l'environnement :
 
@@ -383,7 +389,7 @@ La sortie doit mentionner la base `attrition_rh` et les trois tables SQL.
 poetry run python -m scripts.import_profils
 ```
 
-Le script lit les fichiers `tests/fixtures/*.json`, les valide avec `SalarieEntree`, puis insère leurs données dans `salaries_test` via `Jsonb`. La clause SQL **`ON CONFLICT (nom_profil) DO NOTHING`** évite de créer des doublons lorsque l'import est relancé.
+Le script lit les fichiers `tests/fixtures/*.json`, les valide avec `SalarieEntree`, puis insère leurs données dans `salaries_test` via `Jsonb`. La clause SQL **`ON CONFLICT (nom_profil) DO NOTHING`** évite de créer des doublons lorsque l'import est relancé. **Exécuter cet import de démonstration avant celui des salariés P4.**
 
 Vérifier le nombre de profils :
 
@@ -398,6 +404,64 @@ Inspecter les profils :
 ```powershell
 psql -U postgres -h 127.0.0.1 -d attrition_rh -f .\sql\02_consulter_profils.sql
 ```
+
+### 8.5 Auditer et importer le dataset RH du projet P4
+
+L'import du P4 utilise les trois fichiers CSV d'origine (à conserver **hors du dépôt public**) :
+
+- `extrait_sirh.csv` ;
+- `extrait_eval.csv` ;
+- `extrait_sondage.csv`.
+
+Le script reconstruit le DataFrame central avec une jointure `id_employee`. L'identifiant des évaluations est extrait de `eval_number` (par exemple `E_1` → `1`) et `code_sondage` est renommé en `id_employee`. Les jointures sont validées avec `validate="one_to_one"` pour éviter toute duplication silencieuse.
+
+À partir du dossier `API_Attrition_Fastapi/`, réaliser d'abord l'audit **sans écriture en base** :
+
+```powershell
+poetry run python -m scripts.auditer_dataset_p4 --data-dir "I:\OC\CHEMIN_VERS_LES_CSV"
+```
+
+**Audit réellement obtenu lors du projet :**
+
+| Indicateur | Valeur |
+|---|---:|
+| Lignes dans chacun des trois CSV | 1 470 |
+| Salariés après jointure | 1 470 |
+| Champs requis par `SalarieEntree` | 30 |
+| Champs manquants | 0 |
+| Identifiants `id_employee` uniques | Oui |
+| Profils Pydantic conformes | **1 459** |
+| Profils rejetés par les règles métier globales | **11** |
+
+**Décision métier retenue :** ne pas modifier les onze données sources non conformes et **les exclure de l'importation des profils utilisables pour la prédiction**. Le rapport d'import donne les identifiants exclus. Aucune valeur brute non nécessaire au modèle ni la cible `a_quitte_l_entreprise` n'est importée dans `salaries_test`.
+
+Exécuter ensuite une simulation :
+
+```powershell
+poetry run python -m scripts.importer_dataset_p4 --data-dir "I:\OC\CHEMIN_VERS_LES_CSV"
+```
+
+Si les effectifs sont toujours ceux de l'audit, appliquer l'import :
+
+```powershell
+poetry run python -m scripts.importer_dataset_p4 --data-dir "I:\OC\CHEMIN_VERS_LES_CSV" --apply
+```
+
+Le script contrôle les effectifs attendus (**1 470 au total, 1 459 valides**), se connecte uniquement à la base `attrition_rh`, puis utilise des insertions transactionnelles `ON CONFLICT (nom_profil) DO NOTHING` : relancer le script ne duplique pas les profils existants. Chaque profil P4 possède un `nom_profil` de la forme `P4-ID-<id_employee_source>` et un **identifiant PostgreSQL autonome** exposé dans `/salaries`.
+
+Vérifier dans PostgreSQL :
+
+```sql
+SELECT
+    COUNT(*) AS total,
+    COUNT(*) FILTER (WHERE nom_profil LIKE 'P4-ID-%') AS salaries_p4,
+    COUNT(*) FILTER (WHERE nom_profil NOT LIKE 'P4-ID-%') AS profils_synthetiques
+FROM salaries_test;
+```
+
+**Résultat observé après import : `total = 1469`, `salaries_p4 = 1459`, `profils_synthetiques = 10`.** L'import a également été contrôlé par des prédictions sur des profils P4 sélectionnés dans Streamlit.
+
+> Le dataset P4 ayant également servi à entraîner le modèle, effectuer des prédictions sur ces mêmes enregistrements **ne constitue pas un nouveau test de généralisation**. Les CSV d'origine sont indispensables pour reproduire l'import, mais doivent être obtenus séparément et manipulés conformément aux règles de confidentialité.
 
 ## 9. Démarrage de FastAPI et Streamlit
 
@@ -423,7 +487,7 @@ poetry run streamlit run interface/streamlit_app.py
 
 Interface : <http://localhost:8501>
 
-Depuis Streamlit, sélectionner l'un des dix profils par son **ID PostgreSQL**, cliquer sur **Calculer la prédiction** et consulter :
+Depuis Streamlit, sélectionner **l'un des 1 469 profils actuellement enregistrés** par son **ID PostgreSQL**, cliquer sur **Calculer la prédiction** et consulter :
 
 - le score estimé de départ ;
 - le seuil de décision de 40 % ;
@@ -530,9 +594,19 @@ Depuis `API_Attrition_Fastapi/` :
 poetry run python -m pytest tests -v
 ```
 
-**État validé pendant le projet : 24 tests réussis.** Les tests doivent être réexécutés après toute modification du code ou des dépendances.
+**État initial vérifié : 24 tests réussis.** Cinq tests supplémentaires ont été développés pour l'import du P4 ; la suite élargie doit donc comporter **29 tests**, à confirmer par une exécution locale et la CI. Les tests doivent être relancés après toute modification du code ou des dépendances.
 
-### 11.2 Mesurer la couverture du code applicatif
+### 11.2 Tests de l'importation du P4
+
+Le fichier `tests/test_import_dataset_p4.py` contient cinq tests **sans connexion réelle à PostgreSQL** : exclusion d'un profil Pydantic invalide, rejet d'une jointure avec doublons, idempotence avec préservation des profils de démonstration, refus d'une base inattendue et arrêt lorsque les effectifs divergent de l'audit validé.
+
+```powershell
+poetry run python -m pytest tests/test_import_dataset_p4.py -v
+```
+
+Ces tests utilisent des données CSV synthétiques temporaires et des simulations (`monkeypatch`) ; ils complètent les tests d'intégration PostgreSQL existants, sans les remplacer.
+
+### 11.3 Mesurer la couverture du code applicatif
 
 ```powershell
 poetry run python -m pytest tests --cov=app --cov-branch --cov-report=term-missing
@@ -545,7 +619,7 @@ poetry run python -m pytest tests --cov=app --cov-branch --cov-report=term-missi
 
 La mesure obtenue au cours du projet est de **92 % de couverture de `app/`**, avec analyse des branches. Ce taux ne garantit pas à lui seul l'absence de défauts : il complète les assertions et les tests d'intégration.
 
-### 11.3 Générer le rapport HTML
+### 11.4 Générer le rapport HTML
 
 ```powershell
 poetry run python -m pytest tests --cov=app --cov-branch --cov-report=html
@@ -554,7 +628,7 @@ Invoke-Item .\htmlcov\index.html
 
 Les fichiers de couverture générés (`.coverage`, `htmlcov/`, `coverage.xml`) sont destinés au diagnostic et sont normalement ignorés par Git.
 
-### 11.4 Tester PostgreSQL sans modifier les données de développement
+### 11.5 Tester PostgreSQL sans modifier les données de développement
 
 La base `attrition_rh_test` possède le même schéma que `attrition_rh`. Les tests d'intégration utilisent des transactions **annulées après les assertions**. Ils vérifient notamment l'association entre une entrée de prédiction, le salarié concerné et la sortie calculée.
 
@@ -598,7 +672,7 @@ poetry run python -m pytest tests -v -W ignore \
 - `--cov-fail-under=0` **n'impose aucun seuil minimal de couverture** pour la fusion.
 - Le rapport JUnit permet au workflow de vérifier le nombre de tests réellement exécutés.
 
-Le workflow a été conçu pour **exiger 24 tests exécutés avec succès, sans test ignoré**. Une modification du nombre de tests nécessitera d'adapter cette règle si elle reste fixée à 24.
+Le workflow a été conçu pour **exiger au moins 24 tests exécutés avec succès, sans test ignoré**. Après l'ajout des cinq tests d'importation, **29 tests sont attendus**. Le minimum de 24 dans le YAML reste techniquement compatible, mais doit être porté à 29 si l'on souhaite rendre ce nouvel effectif obligatoire dans la CI.
 
 ### 12.3 Protection de la branche `main`
 
@@ -606,7 +680,37 @@ Une **ruleset GitHub** impose une Pull Request et la réussite du statut du job 
 
 Le projet a validé une exécution réussie des tests sur GitHub Actions, puis une fusion de `develop` dans `main`.
 
-### 12.4 CI n'est pas CD
+### 12.4 Protection du mot de passe de la CI avec GitHub Actions Secrets
+
+Le service PostgreSQL exécuté par GitHub Actions est **temporaire** et distinct de la base PostgreSQL locale. Son mot de passe ne doit pas être écrit en clair dans le workflow.
+
+Créer dans le dépôt GitHub un secret de type **Repository secret** nommé `CI_POSTGRES_PASSWORD`, via `Settings` → `Secrets and variables` → `Actions`. Utiliser une valeur forte dédiée à la CI, sans réutiliser le mot de passe du fichier local `.env`.
+
+Le workflow `.github/workflows/ci-pytest-p5.yaml` doit référencer le **même secret** dans trois variables :
+
+```yaml
+env:
+  DB_HOST: 127.0.0.1
+  DB_PORT: "5432"
+  DB_NAME: attrition_rh
+  DB_USER: postgres
+  DB_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+  PGPASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+
+services:
+  postgres:
+    image: postgres:16
+    env:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD }}
+      POSTGRES_DB: attrition_rh
+```
+
+Cet extrait est **illustratif** : conserver les autres clés du workflow (`ports`, contrôle de santé, étapes et tests). Vérifier que le secret existe effectivement et que le fichier YAML **a bien été modifié et poussé** avant la fusion dans `main`. Une documentation seule ne sécurise pas la CI.
+
+Si une valeur divulguée a été réutilisée comme véritable mot de passe ailleurs, la remplacer sur ce service : changer le YAML n'efface pas cette valeur de l'historique Git.
+
+### 12.5 CI n'est pas CD
 
 La chaîne actuelle réalise de l'**intégration continue (CI)**, pas un déploiement automatique. Elle ne déploie pas FastAPI, PostgreSQL ou Streamlit sur un serveur distant. Une éventuelle étape de **CD** nécessiterait une cible de déploiement et une gestion adaptée des secrets.
 
@@ -628,6 +732,9 @@ feat(api): prediction par identifiant avec persistance PostgreSQL
 test(db): verification de la persistance PostgreSQL
 feat(ui): interface Streamlit de prediction par salarie
 ci: validation automatique des tests Pytest avant fusion dans main
+feat(data): import des 1459 salaries P4 valides dans PostgreSQL
+test(data): ajout des tests unitaires pour l'import P4
+fix(ci): securisation du mot de passe PostgreSQL avec GitHub Secrets
 ```
 
 **Flux de développement :** branche `feature` → Pull Request vers `develop` → tests → Pull Request `develop` vers `main` → contrôle obligatoire de la CI → fusion.
@@ -677,7 +784,7 @@ La liste exacte et les versions installées dépendent du fichier `pyproject.tom
 
 ### Limites connues
 
-1. **Jeu de démonstration limité** : dix profils JSON synthétiques sont importés dans PostgreSQL. L'import complet des jeux de données RH sources du P4 n'est pas implémenté dans ce périmètre.
+1. **Import partiel par conformité** : les 1 459 salariés P4 conformes sont disponibles dans PostgreSQL aux côtés des dix profils synthétiques. Les onze salariés non conformes sont volontairement exclus et restent dans les CSV sources ; ce choix doit être documenté si le contrat Pydantic évolue.
 2. **Application locale** : aucun déploiement continu sur une infrastructure distante n'est mis en œuvre.
 3. **Pas de contrôle d'accès utilisateur documenté** : les endpoints et l'interface doivent rester dans un environnement local de confiance ; une exposition publique nécessiterait authentification, autorisations et sécurisation réseau.
 4. **Modèle figé à l'entraînement** : les changements de schéma, de catégories ou de version de scikit-learn exigent des contrôles de compatibilité avec l'artefact Joblib.
@@ -688,7 +795,7 @@ La liste exacte et les versions installées dépendent du fichier `pyproject.tom
 
 Une prédiction d'attrition est une indication statistique, **pas une preuve qu'une personne démissionnera**. Le score ne doit pas servir seul à prendre des décisions individuelles défavorables. Avant toute exploitation réelle, prévoir une évaluation de la discrimination et des biais, une validation métier, la sécurité des données personnelles, la gestion des durées de conservation et les obligations applicables au traitement de données RH.
 
-Le projet utilise des **profils synthétiques** pour sa démonstration. Aucun fichier `.env` contenant un secret et aucune donnée RH réelle ne doivent être publiés dans le dépôt.
+Le projet combine **profils synthétiques** et **enregistrements issus du dataset pédagogique P4**. Il faut vérifier le statut et les droits de diffusion de ce jeu de données ; ne publier ni les CSV d'origine, ni un fichier `.env` contenant un secret, ni des données RH identifiantes dans le dépôt.
 
 ### Évolutions envisageables (hors périmètre livré)
 
@@ -698,6 +805,7 @@ Le projet utilise des **profils synthétiques** pour sa démonstration. Aucun fi
 - tests de performance et de sécurité ;
 - déploiement distant automatisé (CD) ;
 - migration de schéma et sauvegarde PostgreSQL ;
+- historisation des contrôles Pydantic et suivi explicite des profils exclus du dataset ;
 - stockage versionné des features réellement utilisées pour chaque inférence.
 
 ## 16. Dépannage courant
@@ -714,6 +822,139 @@ Le projet utilise des **profils synthétiques** pour sa démonstration. Aucun fi
 | Échec des tests PostgreSQL | Base ou tables de test absentes | Créer `attrition_rh_test` et appliquer le script SQL |
 | Workflow invisible dans GitHub | Chemin invalide | Vérifier `.github/workflows/` **avec le point initial** |
 | `git push` rejeté (`non-fast-forward`) | Dépôt local en retard sur GitHub | `git fetch origin` puis intégrer les commits distants ; éviter `--force` |
+| Secret CI vide ou absent | `CI_POSTGRES_PASSWORD` non créé ou inaccessible au workflow | Vérifier le secret dans les paramètres GitHub et la syntaxe `${{ secrets.CI_POSTGRES_PASSWORD }}` |
+| `psql` répond mais PostgreSQL retourne 0 ligne pour `P4-ID-30` | Profil exclu par la validation Pydantic | Tester plutôt le décompte global ; les 11 profils non conformes ne sont pas importés |
+| Aucun profil P4 dans `/salaries` | Import P4 non exécuté dans `attrition_rh` | Exécuter `scripts.importer_dataset_p4 --apply`, puis vérifier la base configurée dans `.env` |
+
+## 17. Évolutions du 5 décembre 2026 : import P4, tests et sécurité CI
+
+Cette étape fait évoluer le démonstrateur initial de dix profils vers une application exploitant les salariés conformes du projet P4, tout en préservant le schéma PostgreSQL, les routes API et l'historique existants.
+
+| Chantier | Réalisation et vérification |
+|---|---|
+| Préparation des données | Jointure des trois CSV du projet P4 sur `id_employee`, vérification d'unicité et des 30 caractéristiques attendues |
+| Audit Pydantic | **1 470** salariés examinés, **1 459** conformes et **11** rejetés pour une règle métier globale ; décision d'exclusion sans altérer la source |
+| Import PostgreSQL | Script `scripts/importer_dataset_p4.py` : mode simulation, option `--apply`, garde-fous sur les effectifs et sur le nom de la base, transactions et idempotence |
+| Vérification des effectifs | Requête SQL effectivement exécutée : **1 459 P4 + 10 synthétiques = 1 469 profils** |
+| Validation fonctionnelle | Sélection de profils P4 dans Streamlit et essais de prédiction via FastAPI |
+| Tests complémentaires | Ajout de **cinq tests unitaires** pour les mécanismes d'importation ; suite cible de **29 tests**, exécution complète à confirmer |
+| Sécurité GitHub Actions | Préparation de la substitution du mot de passe en clair par le secret `CI_POSTGRES_PASSWORD` dans les trois variables concernées ; vérifier l'application effective dans le workflow |
+| Traçabilité Git | Commits atomiques pour le script d'importation et les tests, puis Pull Request vers `develop` |
+
+**Décision d'architecture :** réutiliser `salaries_test` pour les 1 459 profils P4, nommés `P4-ID-<id_employee>`, et les dix profils synthétiques. Cette solution permet de conserver `/salaries`, `/predict/{salarie_id}` et les clés étrangères existantes, sans migration SQL destructive.
+
+**Point de vigilance :** le nom `salaries_test` est historique et ne signifie plus que la table ne contient que dix fixtures ; une éventuelle migration de nom doit être traitée séparément avec mise à jour des références applicatives et des tests.
+
+## 18. Accès rapide à l'environnement local
+
+Cette section s'adresse à une personne qui récupère le dépôt pour lancer l'application **sur une machine Windows avec PowerShell**, ou qui reprend sa session de développement dans VS Code.
+
+### 18.1 Se positionner dans le dépôt et accéder à Poetry
+
+Dans un terminal VS Code :
+
+```powershell
+cd I:\OC\P5\projet5
+poetry env info --path
+poetry run python --version
+```
+
+- `pyproject.toml` et `poetry.lock` se trouvent **à la racine du dépôt**.
+- `poetry run` exécute la commande dans l'environnement virtuel du projet **sans nécessiter l'activation d'un shell**.
+- Pour une première installation, exécuter `poetry install --no-root --with dev` à la racine.
+- Pour les commandes applicatives, se placer ensuite dans `API_Attrition_Fastapi/`.
+
+```powershell
+cd I:\OC\P5\projet5\API_Attrition_Fastapi
+```
+
+### 18.2 Se connecter à PostgreSQL
+
+Vérifier que le service PostgreSQL local fonctionne, puis ouvrir une connexion à la **base de développement** :
+
+```powershell
+Get-Service *postgres*
+psql -U postgres -h 127.0.0.1 -d attrition_rh
+```
+
+`psql` demandera le **mot de passe du compte PostgreSQL local** si aucune autre méthode d'authentification n'est configurée. Ne pas saisir ce mot de passe dans le README. Les paramètres utilisés par Python se trouvent dans le `.env` situé à la racine du dépôt :
+
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=attrition_rh
+DB_USER=postgres
+DB_PASSWORD=VOTRE_MOT_DE_PASSE_LOCAL
+```
+
+Quelques commandes utiles une fois dans `psql` :
+
+```sql
+\conninfo
+\dt
+SELECT COUNT(*) FROM salaries_test;
+SELECT nom_profil FROM salaries_test WHERE nom_profil LIKE 'P4-ID-%' ORDER BY nom_profil LIMIT 5;
+```
+
+Pour quitter `psql`, saisir `\q`. La base `attrition_rh_test` est **réservée aux tests d'intégration** et ne doit pas être utilisée comme base de données courante pour les prédictions.
+
+### 18.3 Démarrer les services de l'application
+
+Ouvrir **deux terminaux PowerShell distincts** dans `API_Attrition_Fastapi/` :
+
+**Terminal A — FastAPI / Uvicorn** :
+
+```powershell
+poetry run uvicorn app.main:app --reload
+```
+
+**Terminal B — Interface Streamlit** :
+
+```powershell
+poetry run streamlit run interface/streamlit_app.py
+```
+
+Une fois démarrés, utiliser les adresses suivantes :
+
+| Composant | Adresse locale |
+|---|---|
+| Swagger UI (documentation interactive) | <http://127.0.0.1:8000/docs> |
+| Santé de l'API | <http://127.0.0.1:8000/health> |
+| Description OpenAPI JSON | <http://127.0.0.1:8000/openapi.json> |
+| Liste des salariés | <http://127.0.0.1:8000/salaries> |
+| Interface Streamlit | <http://localhost:8501> |
+
+Ces URL `localhost` ou `127.0.0.1` sont **locales à la machine qui exécute les processus**. Il ne s'agit pas d'une application hébergée sur GitHub ni d'un environnement de production public.
+
+### 18.4 Vérifier la connexion de bout en bout
+
+Dans un troisième terminal PowerShell :
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/health"
+$salaries = Invoke-RestMethod -Uri "http://127.0.0.1:8000/salaries"
+$salaries.Count
+```
+
+Sur l'environnement local validé, le décompte obtenu est **1 469**, après import des dix profils synthétiques et des 1 459 profils P4.
+
+Pour lancer une prédiction sur un profil P4 sans connaître à l'avance son **ID PostgreSQL** :
+
+```powershell
+$salarie = $salaries | Where-Object { $_.nom_profil -like "P4-ID-*" } | Select-Object -First 1
+$resultat = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/predict/$($salarie.id)"
+$resultat | ConvertTo-Json -Depth 5
+```
+
+Cette dernière commande **enregistre une nouvelle prédiction dans PostgreSQL**. Il faut l'exécuter sur un environnement de démonstration ou de développement, et non comme un contrôle sans effets de bord.
+
+### 18.5 Lancer la suite de tests avant fusion dans `main`
+
+```powershell
+poetry run python -m pytest tests -v --cov=app --cov-branch --cov-report=term-missing
+```
+
+Vérifier l'exécution des **29 tests attendus**, puis le statut du workflow `Tests Pytest - P5` sur GitHub Actions. Vérifier également que le secret `CI_POSTGRES_PASSWORD` est configuré et que le workflow ne contient plus de mot de passe en clair.
 
 ---
 
@@ -721,4 +962,4 @@ Le projet utilise des **profils synthétiques** pour sa démonstration. Aucun fi
 
 Le projet illustre le passage d'un **prototype de Machine Learning** à une **application intégrée et testable**. Il met en pratique la sérialisation d'un pipeline scikit-learn, la validation d'une API, la persistance relationnelle, une interface utilisateur et la sécurisation des fusions Git par intégration continue.
 
-**Livrables principaux :** modèle Joblib, code FastAPI et Streamlit, schéma et scripts PostgreSQL, fixtures synthétiques, suite Pytest, couverture du code et workflow GitHub Actions.
+**Livrables principaux :** modèle Joblib, code FastAPI et Streamlit, schéma et scripts PostgreSQL, fixtures synthétiques, scripts d’audit et d’import P4, suite Pytest, couverture du code et workflow GitHub Actions.
